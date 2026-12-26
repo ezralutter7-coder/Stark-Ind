@@ -1,0 +1,1350 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stark Industries — 3D Browser Game Studio</title>
+  <meta name="description" content="Stark Industries builds high-precision browser-based games. Clear one-time unlock pricing, instant digital access, and transparent support & refund policies." />
+
+  <!-- Fonts: Space Grotesk + JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Three.js r128 for real WebGL 3D scene -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Space Grotesk"', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            obsidian: {
+              950: '#05070C',
+              900: '#090C14',
+              850: '#0D121D',
+              800: '#131A2A',
+              line: '#1E293B',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    :root {
+      --bg-base: #05070C;
+      --bg-surface: rgba(9, 12, 20, 0.78);
+      --bg-elevated: rgba(13, 18, 29, 0.84);
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-metallic: #1E293B;
+    }
+
+    html, body {
+      background-color: var(--bg-base);
+      color: #F1F5F9;
+      overflow-x: hidden;
+    }
+
+    /* Full-viewport fixed Three.js WebGL canvas */
+    #bg-3d-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    /* Content layer sits above WebGL */
+    .content-layer {
+      position: relative;
+      z-index: 10;
+    }
+
+    .panel-surface {
+      background-color: var(--bg-surface);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border-subtle);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+
+    .panel-elevated {
+      background-color: var(--bg-elevated);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border-metallic);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 16px 40px rgba(0, 0, 0, 0.5);
+    }
+
+    /* Real CSS 3D Card Tilt & Depth */
+    .card-3d-wrap {
+      perspective: 1100px;
+    }
+    .card-3d {
+      transform-style: preserve-3d;
+      transition: transform 0.16s ease-out, border-color 0.25s ease, box-shadow 0.25s ease;
+      position: relative;
+      overflow: hidden;
+    }
+    .card-3d::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(
+        420px circle at var(--mx, 50%) var(--my, 50%),
+        rgba(34, 211, 238, 0.12),
+        transparent 60%
+      );
+      opacity: 0;
+      transition: opacity 0.25s ease;
+      z-index: 2;
+    }
+    .card-3d:hover::before {
+      opacity: 1;
+    }
+    .card-3d:hover {
+      border-color: rgba(34, 211, 238, 0.42);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 28px rgba(34, 211, 238, 0.09);
+    }
+    .card-3d-inner {
+      transform: translateZ(20px);
+    }
+
+    :focus-visible {
+      outline: 2px solid #22D3EE;
+      outline-offset: 2px;
+    }
+
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #05070C; }
+    ::-webkit-scrollbar-thumb { background: #1E293B; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #334155; }
+
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+    .telemetry-dot {
+      animation: pulseDot 2.2s ease-in-out infinite;
+    }
+
+    .mini-3d-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+<body class="font-sans antialiased selection:bg-cyan-500/30 selection:text-cyan-100 min-h-screen flex flex-col">
+
+  <!-- =====================================================================
+       FULL-VIEWPORT THREE.JS 3D OBSIDIAN WEBGL BACKGROUND
+       ===================================================================== -->
+  <canvas id="bg-3d-canvas" aria-hidden="true"></canvas>
+
+  <div class="content-layer flex flex-col min-h-screen">
+    <!-- ===================================================================
+         STICKY HEADER
+         =================================================================== -->
+    <header class="sticky top-0 z-40 border-b border-white/[0.08] bg-[#05070C]/80 backdrop-blur-md">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+        <a href="#top" class="flex items-center gap-3 group shrink-0">
+          <!-- Sharp chamfered hardware SVG mark -->
+          <svg class="w-8 h-8 text-cyan-400 transition-transform duration-200 group-hover:scale-105" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <polygon points="8,2 28,2 34,8 34,28 28,34 8,34 2,28 2,8" fill="#0D121D" stroke="#334155" stroke-width="1.5" />
+            <polygon points="10,7 26,7 29,10 29,15 15,15 12,18 24,18 29,23 29,26 26,29 10,29 7,26 7,21 21,21 24,18 12,18 7,13 7,10" fill="none" stroke="currentColor" stroke-width="1.5" />
+            <rect x="16" y="16" width="4" height="4" fill="#F8FAFC" />
+          </svg>
+          <div class="flex flex-col leading-none">
+            <span class="font-bold tracking-[0.14em] text-sm sm:text-base text-slate-100 uppercase">Stark Industries</span>
+            <span class="font-mono text-[10px] tracking-[0.18em] text-slate-400 uppercase mt-0.5 hidden sm:block">3D Browser Game Studio</span>
+          </div>
+        </a>
+
+        <nav aria-label="Primary Navigation" class="flex items-center gap-4 sm:gap-7">
+          <a href="#games" class="font-mono text-xs uppercase tracking-wider text-slate-300 hover:text-cyan-400 transition-colors py-1">Games</a>
+          <a href="#support" class="font-mono text-xs uppercase tracking-wider text-slate-300 hover:text-cyan-400 transition-colors py-1">Support</a>
+          <a href="#legal" class="font-mono text-xs uppercase tracking-wider text-slate-300 hover:text-cyan-400 transition-colors py-1">Legal</a>
+
+          <div class="hidden md:flex items-center gap-2 px-2.5 py-1 rounded border border-emerald-500/30 bg-emerald-500/10 font-mono text-[10px] tracking-wider text-emerald-300 uppercase">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 telemetry-dot"></span>
+            <span>Stripe Verified Ready // HTTPS</span>
+          </div>
+        </nav>
+      </div>
+    </header>
+
+    <main id="top" class="flex-1">
+      <!-- =================================================================
+           HERO SECTION (TRANSPARENT OVER 3D WEBGL SCENE)
+           ================================================================= -->
+      <section class="relative border-b border-white/[0.08]">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20 lg:py-24">
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-end">
+            <div class="lg:col-span-8">
+              <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded border border-cyan-500/30 bg-[#0D121D]/80 backdrop-blur font-mono text-[11px] uppercase tracking-[0.14em] text-slate-300 mb-5">
+                <span class="text-cyan-400">WEBGL.3D</span>
+                <span class="text-slate-600">|</span>
+                <span>Browser-Native Hardware Games</span>
+              </div>
+              <h1 class="text-3xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-white leading-[1.08] drop-shadow">
+                Precision 3D browser games.<br />
+                <span class="text-slate-400">Zero installs. Transparent pricing.</span>
+              </h1>
+              <p class="mt-4 text-base sm:text-lg text-slate-300 max-w-2xl leading-relaxed">
+                Stark Industries engineers low-latency web games that run directly in your browser. Play free demos immediately or unlock full editions with a single one-time payment—no recurring subscriptions or hidden fees.
+              </p>
+              <div class="mt-7 flex flex-wrap items-center gap-3">
+                <a href="#games" class="inline-flex items-center justify-center px-5 py-3 rounded font-mono text-xs uppercase tracking-wider font-semibold bg-cyan-400 text-[#05070C] hover:bg-cyan-300 transition-colors shadow-lg shadow-cyan-500/20">
+                  Explore 3D Catalog
+                </a>
+                <a href="#support" class="inline-flex items-center justify-center px-5 py-3 rounded font-mono text-xs uppercase tracking-wider font-medium border border-slate-600 bg-[#090C14]/70 text-slate-200 hover:border-slate-400 hover:bg-white/[0.06] transition-colors">
+                  Support &amp; Refunds
+                </a>
+              </div>
+            </div>
+
+            <!-- Statement Descriptor & Compliance Readout -->
+            <div class="lg:col-span-4">
+              <div class="panel-elevated rounded-lg p-4 sm:p-5 font-mono text-xs space-y-3">
+                <div class="flex items-center justify-between border-b border-white/[0.08] pb-2.5">
+                  <span class="text-slate-400 uppercase tracking-wider">Merchant Profile</span>
+                  <span class="text-emerald-400 flex items-center gap-1.5">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 telemetry-dot"></span>
+                    VERIFIED
+                  </span>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-slate-500">Statement Descriptor</span>
+                  <span class="text-slate-100 font-semibold">STARK INDUSTRIES</span>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-slate-500">Product Type</span>
+                  <span class="text-slate-200">Digital / One-Time Unlock</span>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-slate-500">Support SLA</span>
+                  <span class="text-slate-200">&lt; 24 Business Hours</span>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-slate-500">Support Contact</span>
+                  <a href="mailto:support@starkindustries.games" class="text-cyan-400 hover:underline truncate">support@starkindustries.games</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================
+           GAMES SHOWCASE SECTION (#games) — 3D TILT + LIVE 3D MINI-CANVASES
+           ================================================================= -->
+      <section id="games" class="py-14 sm:py-20 border-b border-white/[0.08]">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
+            <div>
+              <p class="font-mono text-xs uppercase tracking-[0.16em] text-cyan-400 mb-2">Interactive 3D Catalog // 04 Titles</p>
+              <h2 class="text-2xl sm:text-3xl font-bold tracking-tight text-white">Games Showcase</h2>
+            </div>
+            <p class="font-mono text-xs text-slate-400 max-w-md sm:text-right">
+              Move your cursor over any card to tilt in 3D space. Every viewport below renders live 3D perspective geometry.
+            </p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8">
+
+            <!-- CARD 1: BANKRUPT // OVERCLOCK -->
+            <div class="card-3d-wrap">
+              <article class="card-3d panel-surface rounded-lg flex flex-col h-full">
+                <div class="relative aspect-video bg-[#05070C]/90 border-b border-white/[0.08] overflow-hidden">
+                  <canvas id="canvas-bankrupt" class="mini-3d-canvas" aria-label="Live 3D rotating chip stack for BANKRUPT // OVERCLOCK"></canvas>
+                  <div class="absolute top-3 left-3 font-mono text-[10px] text-cyan-400/90 bg-[#05070C]/75 px-2 py-0.5 rounded border border-cyan-500/30">
+                    3D_RIG // LIVE
+                  </div>
+                  <div class="absolute top-3 right-3 px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 font-mono text-[10px] uppercase tracking-wider text-emerald-300">
+                    Playable
+                  </div>
+                </div>
+                <div class="card-3d-inner p-5 sm:p-6 flex-1 flex flex-col">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 class="text-lg sm:text-xl font-bold tracking-tight text-white">BANKRUPT // OVERCLOCK</h3>
+                      <p class="font-mono text-[11px] text-cyan-400 uppercase tracking-wider mt-1">Press-Your-Luck 3D Vault</p>
+                    </div>
+                    <div class="text-right shrink-0">
+                      <div class="font-mono text-sm font-bold text-white">$4.99</div>
+                      <div class="font-mono text-[10px] text-slate-400 uppercase">One-Time</div>
+                    </div>
+                  </div>
+                  <p class="mt-3 text-sm text-slate-300 leading-relaxed">
+                    TRON: Legacy-inspired press-your-luck obsidian vault game. Slam 3D chips into a 3x3 Hardlight Rig while managing Heat, EV previews, and detonation lockouts.
+                  </p>
+                  <div class="mt-4 p-3 rounded bg-[#05070C]/80 border border-white/[0.06] font-mono text-[11px] text-slate-300 space-y-1">
+                    <div class="text-slate-400 uppercase text-[10px] tracking-wider">Free Tier / Demo Available &amp; $4.99 One-Time Unlock</div>
+                    <div>Includes full Overclock mode, unlimited runs, and lifetime browser access.</div>
+                  </div>
+                  <div class="mt-5 pt-4 border-t border-white/[0.06] flex flex-wrap gap-2.5">
+                    <button type="button" onclick="openDemoModal('bankrupt')" class="flex-1 min-w-[130px] px-4 py-2.5 rounded font-mono text-xs uppercase tracking-wider font-semibold bg-cyan-400 text-[#05070C] hover:bg-cyan-300 transition-colors">
+                      Play Demo
+                    </button>
+                    <button type="button" onclick="openDetailsModal('bankrupt')" class="flex-1 min-w-[130px] px-4 py-2.5 rounded font-mono text-xs uppercase tracking-wider font-medium border border-slate-600 text-slate-200 hover:border-slate-400 hover:bg-white/[0.05] transition-colors">
+                      Pricing / Details
+                    </button>
+                  </div>
+                </div>
+              </article>
+            </div>
+
+            <!-- CARD 2: SEVER // ARC -->
+            <div class="card-3d-wrap">
+              <article class="card-3d panel-surface rounded-lg flex flex-col h-full">
+                <div class="relative aspect-video bg-[#05070C]/90 border-b border-white/[0.08] overflow-hidden">
+                  <canvas id="canvas-sever" class="mini-3d-canvas" aria-label="Live 3D pulsing plasma arc ring for SEVER // ARC"></canvas>
+                  <div class="absolute top-3 left-3 font-mono text-[10px] text-cyan-400/90 bg-[#05070C]/75 px-2 py-0.5 rounded border border-cyan-500/30">
+                    PLASMA_ACCEL // LIVE
+                  </div>
+                  <div class="absolute top-3 right-3 px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 font-mono text-[10px] uppercase tracking-wider text-emerald-300">
+                    Playable
+                  </div>
+                </div>
+                <div class="card-3d-inner p-5 sm:p-6 flex-1 flex flex-col">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 class="text-lg sm:text-xl font-bold tracking-tight text-white">SEVER // ARC</h3>
+                      <p class="font-mono text-[11px] text-cyan-400 uppercase tracking-wider mt-1">Precision Reflex Accelerator</p>
+                    </div>
+                    <div class="text-right shrink-0">
+                      <div class="font-mono text-sm font-bold text-white">$4.99</div>
+                      <div class="font-mono text-[10px] text-slate-400 uppercase">One-Time</div>
+                    </div>
+                  </div>
+                  <p class="mt-3 text-sm text-slate-300 leading-relaxed">
+                    One-thumb precision reflex game. Sever incoming plasma arcs inside a dark obsidian particle accelerator using tap vs. hold-and-release timing and live millisecond latency bias tracking.
+                  </p>
+                  <div class="mt-4 p-3 rounded bg-[#05070C]/80 border border-white/[0.06] font-mono text-[11px] text-slate-300 space-y-1">
+                    <div class="text-slate-400 uppercase text-[10px] tracking-wider">Free Tier / Demo Available &amp; $4.99 One-Time Unlock</div>
+                    <div>Includes all accelerator sectors, bias history, and zero-ad full edition.</div>
+                  </div>
+                  <div class="mt-5 pt-4 border-t border-white/[0.06] flex flex-wrap gap-2.5">
+                    <button type="button" onclick="openDemoModal('sever')" class="flex-1 min-w-[130px] px-4 py-2.5 rounded font-mono text-xs uppercase tracking-wider font-semibold bg-cyan-400 text-[#05070C] hover:bg-cyan-300 transition-colors">
+                      Play Demo
+                    </button>
+                    <button type="button" onclick="openDetailsModal('sever')" class="flex-1 min-w-[130px] px-4 py-2.5 rounded font-mono text-xs uppercase tracking-wider font-medium border border-slate-600 text-slate-200 hover:border-slate-400 hover:bg-white/[0.05] transition-colors">
+                      Pricing / Details
+                    </button>
+                  </div>
+                </div>
+              </article>
+            </div>
+
+            <!-- CARD 3: DEADLOCK // BREACH -->
+            <div class="card-3d-wrap">
+              <article class="card-3d panel-surface rounded-lg flex flex-col h-full">
+                <div class="relative aspect-video bg-[#05070C]/90 border-b border-white/[0.08] overflow-hidden">
+                  <canvas id="canvas-deadlock" class="mini-3d-canvas" aria-label="Live 3D wireframe security corridor for DEADLOCK // BREACH"></canvas>
+                  <div class="absolute top-3 left-3 font-mono text-[10px] text-amber-400/90 bg-[#05070C]/75 px-2 py-0.5 rounded border border-amber-500/30">
+                    CORRIDOR_3D // LIVE
+                  </div>
+                  <div class="absolute top-3 right-3 px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 font-mono text-[10px] uppercase tracking-wider text-amber-300">
+                    Waitlist
+                  </div>
+                </div>
+                <div class="card-3d-inner p-5 sm:p-6 flex-1 flex flex-col">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 class="text-lg sm:text-xl font-bold tracking-tight text-white">DEADLOCK // BREACH</h3>
+                      <p class="font-mono text-[11px] text-amber-400 uppercase tracking-wider mt-1">Corridor Twin-Stick Roguelike</p>
+                    </div>
+                    <div class="text-right shrink-0">
+                      <div class="font-mono text-sm font-bold text-slate-200">$4.99</div>
+                      <div class="font-mono text-[10px] text-slate-400 uppercase">Planned</div>
+                    </div>
+                  </div>
+                  <p class="mt-3 text-sm text-slate-300 leading-relaxed">
+                    Corridor twin-stick roguelike shooter. Fight through dark obsidian security hallways with 3-state destructible cover, active rail-vent reloads, and boss telegraphs.
+                  </p>
+                  <div class="mt-4 p-3 rounded bg-[#05070C]/80 border border-white/[0.06] font-mono text-[11px] text-slate-300 space-y-1">
+                    <div class="text-slate-400 uppercase text-[10px] tracking-wider">Waitlist / Early Access ($4.99 Planned One-Time Unlock)</div>
+                    <div>No charge today. Join the waitlist for release notification &amp; early access.</div>
+                  </div>
+                  <div class="mt-5 pt-4 border-t border-white/[0.06] flex flex-wrap gap-2.5">
+                    <button type="button" onclick="openWaitlistModal('DEADLOCK // BREACH')" class="flex-1 min-w-[130px] px-4 py-2.5 rounded font-mono text-xs uppercase tracking-wider font-semibold bg-amber-400 text-[#05070C] hover:bg-amber-300 transition-colors">
+                      Join Waitlist
+                    </button>
+                    <button type="button" onclick="openDetailsModal('deadlock')" class="flex-1 min-w-[130px] px-4 py-2.5 rounded font-mono text-xs uppercase tracking-wider font-medium border border-slate-600 text-slate-200 hover:border-slate-400 hover:bg-white/[0.05] transition-colors">
+                      Preview
+                    </button>
+                  </div>
+                </div>
+              </article>
+            </div>
+
+            <!-- CARD 4: NEXUS // RIFT -->
+            <div class="card-3d-wrap">
+              <article class="card-3d panel-surface rounded-lg flex flex-col h-full">
+                <div class="relative aspect-video bg-[#05070C]/90 border-b border-white/[0.08] overflow-hidden">
+                  <canvas id="canvas-nexus" class="mini-3d-canvas" aria-label="Live 3D rotating elemental octahedron arena for NEXUS // RIFT"></canvas>
+                  <div class="absolute top-3 left-3 font-mono text-[10px] text-amber-400/90 bg-[#05070C]/75 px-2 py-0.5 rounded border border-amber-500/30">
+                    NEXUS_CORE // LIVE
+                  </div>
+                  <div class="absolute top-3 right-3 px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 font-mono text-[10px] uppercase tracking-wider text-amber-300">
+                    Waitlist
+                  </div>
+                </div>
+                <div class="card-3d-inner p-5 sm:p-6 flex-1 flex flex-col">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 class="text-lg sm:text-xl font-bold tracking-tight text-white">NEXUS // RIFT</h3>
+                      <p class="font-mono text-[11px] text-amber-400 uppercase tracking-wider mt-1">Tactical Arena Battler</p>
+                    </div>
+                    <div class="text-right shrink-0">
+                      <div class="font-mono text-sm font-bold text-slate-200">$4.99</div>
+                      <div class="font-mono text-[10px] text-slate-400 uppercase">Planned</div>
+                    </div>
+                  </div>
+                  <p class="mt-3 text-sm text-slate-300 leading-relaxed">
+                    Tactical creature-squad arena battler. Draft, fuse, and counter elemental constructs in turn-accelerated obsidian arenas.
+                  </p>
+                  <div class="mt-4 p-3 rounded bg-[#05070C]/80 border border-white/[0.06] font-mono text-[11px] text-slate-300 space-y-1">
+                    <div class="text-slate-400 uppercase text-[10px] tracking-wider">Waitlist / Early Access ($4.99 Planned One-Time Unlock)</div>
+                    <div>No charge today. Join the waitlist for release notification &amp; playtests.</div>
+                  </div>
+                  <div class="mt-5 pt-4 border-t border-white/[0.06] flex flex-wrap gap-2.5">
+                    <button type="button" onclick="openWaitlistModal('NEXUS // RIFT')" class="flex-1 min-w-[130px] px-4 py-2.5 rounded font-mono text-xs uppercase tracking-wider font-semibold bg-amber-400 text-[#05070C] hover:bg-amber-300 transition-colors">
+                      Join Waitlist
+                    </button>
+                    <button type="button" onclick="openDetailsModal('nexus')" class="flex-1 min-w-[130px] px-4 py-2.5 rounded font-mono text-xs uppercase tracking-wider font-medium border border-slate-600 text-slate-200 hover:border-slate-400 hover:bg-white/[0.05] transition-colors">
+                      Preview
+                    </button>
+                  </div>
+                </div>
+              </article>
+            </div>
+
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================
+           CUSTOMER SUPPORT SECTION (#support)
+           ================================================================= -->
+      <section id="support" class="py-14 sm:py-20 border-b border-white/[0.08]">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div class="mb-10">
+            <p class="font-mono text-xs uppercase tracking-[0.16em] text-cyan-400 mb-2">Customer Support &amp; Recovery</p>
+            <h2 class="text-2xl sm:text-3xl font-bold tracking-tight text-white">Direct Support &amp; Purchase Help</h2>
+            <p class="mt-2 text-sm sm:text-base text-slate-400 max-w-2xl">
+              Contact us directly for billing questions, refund requests, duplicate charges, or restoring a digital unlock. Expected response window: <strong class="text-slate-200">&lt; 24 business hours</strong>.
+            </p>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div class="lg:col-span-5 space-y-6">
+              <div class="panel-elevated rounded-lg p-5 sm:p-6">
+                <div class="font-mono text-[11px] uppercase tracking-wider text-slate-400 mb-2">Support Email Address</div>
+                <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+                  <code id="support-email-text" class="font-mono text-sm sm:text-base text-cyan-400 bg-[#05070C] border border-white/10 rounded px-3 py-2 flex-1 truncate">support@starkindustries.games</code>
+                  <button type="button" onclick="copySupportEmail()" class="px-4 py-2 rounded font-mono text-xs uppercase tracking-wider font-semibold bg-white/10 text-white border border-white/15 hover:bg-white/20 transition-colors shrink-0">
+                    Copy Email
+                  </button>
+                </div>
+                <div class="mt-4 grid grid-cols-2 gap-3 font-mono text-xs border-t border-white/[0.06] pt-4">
+                  <div>
+                    <span class="block text-slate-500 text-[10px] uppercase">Response Window</span>
+                    <span class="text-slate-200 mt-0.5 block">&lt; 24 business hours</span>
+                  </div>
+                  <div>
+                    <span class="block text-slate-500 text-[10px] uppercase">Descriptor</span>
+                    <span class="text-slate-200 mt-0.5 block">STARK INDUSTRIES</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="panel-elevated rounded-lg p-5 sm:p-6">
+                <div class="flex items-center justify-between gap-2 mb-2">
+                  <h3 class="font-mono text-xs uppercase tracking-wider text-white font-semibold">Restore by Session ID (cs_...)</h3>
+                  <span class="font-mono text-[10px] text-slate-400">Stripe Checkout</span>
+                </div>
+                <p class="text-xs text-slate-400 leading-relaxed mb-4">
+                  Enter your Stripe Checkout Session ID starting with <code class="font-mono text-slate-300">cs_live_</code> or <code class="font-mono text-slate-300">cs_test_</code> to verify format before restoring access.
+                </p>
+                <div class="flex flex-col sm:flex-row gap-2">
+                  <input id="session-id-input" type="text" placeholder="cs_live_a1B2c3D4e5F6..." class="flex-1 bg-[#05070C] border border-slate-700 rounded px-3 py-2 font-mono text-xs text-slate-100 placeholder-slate-600 focus:border-cyan-400 focus:outline-none" />
+                  <button type="button" onclick="verifySessionId()" class="px-4 py-2 rounded font-mono text-xs uppercase tracking-wider font-medium border border-cyan-500/50 text-cyan-300 hover:bg-cyan-500/10 transition-colors shrink-0">
+                    Verify Format
+                  </button>
+                </div>
+                <div id="session-id-feedback" class="mt-2.5 font-mono text-[11px] min-h-[1.25rem]"></div>
+              </div>
+            </div>
+
+            <div class="lg:col-span-7">
+              <div class="panel-elevated rounded-lg p-5 sm:p-6">
+                <h3 class="font-mono text-xs uppercase tracking-wider text-white font-semibold mb-4">Submit Support Inquiry</h3>
+                <form id="support-form" novalidate class="space-y-4">
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label for="contact-game" class="block font-mono text-[10px] uppercase tracking-wider text-slate-400 mb-1.5">Game / Topic</label>
+                      <select id="contact-game" required class="w-full bg-[#05070C] border border-slate-700 rounded px-3 py-2.5 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none">
+                        <option value="BANKRUPT // OVERCLOCK">BANKRUPT // OVERCLOCK</option>
+                        <option value="SEVER // ARC">SEVER // ARC</option>
+                        <option value="DEADLOCK // BREACH">DEADLOCK // BREACH</option>
+                        <option value="NEXUS // RIFT">NEXUS // RIFT</option>
+                        <option value="Billing / Refund Request">Billing / Refund Request</option>
+                        <option value="General Studio Inquiry">General Studio Inquiry</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label for="contact-email" class="block font-mono text-[10px] uppercase tracking-wider text-slate-400 mb-1.5">Your Email</label>
+                      <input id="contact-email" type="email" required placeholder="you@domain.com" class="w-full bg-[#05070C] border border-slate-700 rounded px-3 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:border-cyan-400 focus:outline-none" />
+                    </div>
+                  </div>
+                  <div>
+                    <label for="contact-subject" class="block font-mono text-[10px] uppercase tracking-wider text-slate-400 mb-1.5">Subject</label>
+                    <input id="contact-subject" type="text" required placeholder="e.g., Restore unlock or refund request" class="w-full bg-[#05070C] border border-slate-700 rounded px-3 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:border-cyan-400 focus:outline-none" />
+                  </div>
+                  <div>
+                    <label for="contact-message" class="block font-mono text-[10px] uppercase tracking-wider text-slate-400 mb-1.5">Message</label>
+                    <textarea id="contact-message" rows="4" required placeholder="Include your Stripe Session ID (cs_...) if asking about a purchase." class="w-full bg-[#05070C] border border-slate-700 rounded px-3 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:border-cyan-400 focus:outline-none resize-y"></textarea>
+                  </div>
+                  <div id="contact-error" class="hidden font-mono text-xs text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded px-3 py-2"></div>
+                  <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    <button type="submit" class="px-5 py-2.5 rounded font-mono text-xs uppercase tracking-wider font-semibold bg-cyan-400 text-[#05070C] hover:bg-cyan-300 transition-colors">
+                      Send Support Request
+                    </button>
+                    <span class="font-mono text-[10px] text-slate-500">Client-side validation + mailto fallback</span>
+                  </div>
+                </form>
+
+                <div id="contact-confirmation" class="hidden space-y-4">
+                  <div class="p-4 rounded bg-emerald-500/10 border border-emerald-500/30">
+                    <div class="font-mono text-xs uppercase tracking-wider text-emerald-300 font-semibold mb-1">Inquiry Logged</div>
+                    <p class="text-sm text-slate-200">
+                      Reference Ticket: <code id="ticket-id-display" class="font-mono font-bold text-white"></code>. Expected response: &lt; 24 business hours.
+                    </p>
+                  </div>
+                  <div class="flex flex-wrap gap-3">
+                    <a id="mailto-fallback-link" href="mailto:support@starkindustries.games" class="inline-flex items-center px-4 py-2 rounded font-mono text-xs uppercase tracking-wider font-semibold bg-white/10 text-white border border-white/20 hover:bg-white/20 transition-colors">
+                      Open in Email Client
+                    </a>
+                    <button type="button" onclick="resetContactForm()" class="px-4 py-2 rounded font-mono text-xs uppercase tracking-wider border border-slate-700 text-slate-300 hover:border-slate-500 transition-colors">
+                      Submit Another
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ===================================================================
+         PERSISTENT FOOTER & LEGAL LINKS (#legal)
+         =================================================================== -->
+    <footer id="legal" class="bg-[#05070C]/90 backdrop-blur border-t border-white/[0.08]">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12">
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
+          <div class="md:col-span-6 space-y-2.5">
+            <div class="flex items-center gap-2.5">
+              <span class="font-bold tracking-[0.14em] text-sm text-white uppercase">Stark Industries</span>
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded border border-white/10 text-slate-400 uppercase">HTTPS Verified</span>
+            </div>
+            <p class="font-mono text-xs text-slate-400 leading-relaxed max-w-md">
+              Statement Descriptor: <span class="text-slate-200">STARK INDUSTRIES</span>. Independent digital goods studio delivering browser-based 3D games with transparent one-time unlock pricing.
+            </p>
+            <p class="font-mono text-[11px] text-slate-500">
+              &copy; <span id="current-year">2026</span> Stark Industries. All rights reserved. Support: <a href="mailto:support@starkindustries.games" class="text-slate-400 hover:text-cyan-400">support@starkindustries.games</a>
+            </p>
+          </div>
+          <div class="md:col-span-6 flex flex-col sm:flex-row md:justify-end gap-4 sm:gap-8">
+            <div class="space-y-2">
+              <div class="font-mono text-[10px] uppercase tracking-wider text-slate-500">Legal &amp; Policies</div>
+              <ul class="space-y-1.5 font-mono text-xs">
+                <li><a href="#terms" onclick="openLegalDrawer('terms'); return false;" class="text-slate-300 hover:text-cyan-400 transition-colors">Terms of Service (#terms)</a></li>
+                <li><a href="#privacy" onclick="openLegalDrawer('privacy'); return false;" class="text-slate-300 hover:text-cyan-400 transition-colors">Privacy Policy (#privacy)</a></li>
+                <li><a href="#refunds" onclick="openLegalDrawer('refunds'); return false;" class="text-slate-300 hover:text-cyan-400 transition-colors">Refund &amp; Dispute Policy (#refunds)</a></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- =====================================================================
+       MODALS & DRAWERS
+       ===================================================================== -->
+  <div id="demo-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="demo-modal-title">
+    <div class="panel-elevated rounded-lg max-w-2xl w-full overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-white/[0.08] bg-[#05070C]">
+        <div>
+          <span class="font-mono text-[10px] text-cyan-400 uppercase tracking-wider block">Interactive Browser Simulation</span>
+          <h3 id="demo-modal-title" class="font-bold text-white text-base"></h3>
+        </div>
+        <button type="button" onclick="closeModal('demo-modal')" class="p-1.5 rounded text-slate-400 hover:text-white hover:bg-white/10 font-mono text-xs">ESC / CLOSE</button>
+      </div>
+      <div id="demo-modal-body" class="p-5 sm:p-6 bg-[#090C14]"></div>
+    </div>
+  </div>
+
+  <div id="details-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="details-modal-title">
+    <div class="panel-elevated rounded-lg max-w-lg w-full overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-white/[0.08] bg-[#05070C]">
+        <h3 id="details-modal-title" class="font-bold text-white text-base"></h3>
+        <button type="button" onclick="closeModal('details-modal')" class="p-1.5 rounded text-slate-400 hover:text-white hover:bg-white/10 font-mono text-xs">CLOSE</button>
+      </div>
+      <div id="details-modal-body" class="p-5 sm:p-6 bg-[#090C14] space-y-4 text-sm text-slate-300"></div>
+    </div>
+  </div>
+
+  <div id="waitlist-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="waitlist-modal-title">
+    <div class="panel-elevated rounded-lg max-w-md w-full overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-white/[0.08] bg-[#05070C]">
+        <h3 id="waitlist-modal-title" class="font-bold text-white text-base">Join Waitlist</h3>
+        <button type="button" onclick="closeModal('waitlist-modal')" class="p-1.5 rounded text-slate-400 hover:text-white hover:bg-white/10 font-mono text-xs">CLOSE</button>
+      </div>
+      <div class="p-5 sm:p-6 bg-[#090C14]">
+        <form id="waitlist-form" novalidate class="space-y-4">
+          <p class="text-sm text-slate-300">
+            Register for early access notification for <strong id="waitlist-game-name" class="text-white"></strong>. No payment is collected today.
+          </p>
+          <div>
+            <label for="waitlist-email" class="block font-mono text-[10px] uppercase tracking-wider text-slate-400 mb-1.5">Email Address</label>
+            <input id="waitlist-email" type="email" required placeholder="player@domain.com" class="w-full bg-[#05070C] border border-slate-700 rounded px-3 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:border-amber-400 focus:outline-none" />
+          </div>
+          <div id="waitlist-error" class="hidden font-mono text-xs text-rose-400"></div>
+          <button type="submit" class="w-full py-2.5 rounded font-mono text-xs uppercase tracking-wider font-semibold bg-amber-400 text-[#05070C] hover:bg-amber-300 transition-colors">
+            Confirm Waitlist Entry
+          </button>
+        </form>
+        <div id="waitlist-success" class="hidden space-y-3">
+          <div class="p-3.5 rounded bg-emerald-500/10 border border-emerald-500/30 font-mono text-xs text-emerald-300">
+            Confirmed. You are on the release notification list.
+          </div>
+          <button type="button" onclick="closeModal('waitlist-modal')" class="w-full py-2 rounded font-mono text-xs uppercase tracking-wider border border-slate-700 text-slate-200 hover:bg-white/5">
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="legal-drawer" class="hidden fixed inset-0 z-50 flex justify-end bg-black/75 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="legal-drawer-title">
+    <div class="relative w-full max-w-xl h-full bg-[#090C14] border-l border-white/[0.12] flex flex-col shadow-2xl">
+      <div class="flex items-center justify-between px-6 py-4 border-b border-white/[0.08] bg-[#05070C]">
+        <div>
+          <span class="font-mono text-[10px] text-cyan-400 uppercase tracking-wider block">Stark Industries // Legal</span>
+          <h3 id="legal-drawer-title" class="text-lg font-bold text-white"></h3>
+        </div>
+        <button type="button" onclick="closeLegalDrawer()" class="px-3 py-1.5 rounded font-mono text-xs uppercase border border-slate-700 text-slate-300 hover:text-white hover:border-slate-500">Close</button>
+      </div>
+      <div class="flex border-b border-white/[0.08] bg-[#070A11] font-mono text-[11px] uppercase tracking-wider">
+        <button type="button" data-legal-tab="terms" onclick="openLegalDrawer('terms')" class="flex-1 py-2.5 px-2 text-center border-b-2 transition-colors">Terms</button>
+        <button type="button" data-legal-tab="privacy" onclick="openLegalDrawer('privacy')" class="flex-1 py-2.5 px-2 text-center border-b-2 transition-colors">Privacy</button>
+        <button type="button" data-legal-tab="refunds" onclick="openLegalDrawer('refunds')" class="flex-1 py-2.5 px-2 text-center border-b-2 transition-colors">Refunds &amp; Disputes</button>
+      </div>
+      <div id="legal-drawer-content" class="flex-1 overflow-y-auto p-6 space-y-5 text-sm text-slate-300 leading-relaxed"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="hidden fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded bg-[#0D121D] border border-cyan-500/50 font-mono text-xs text-cyan-200 shadow-lg"></div>
+
+  <!-- =====================================================================
+       THREE.JS 3D SCENE + LIVE 3D MINI-CANVASES + UI LOGIC
+       ===================================================================== -->
+  <script>
+    /* -------------------------------------------------------------------
+       1. THREE.JS FULL-VIEWPORT 3D OBSIDIAN HARDWARE BACKGROUND
+       ------------------------------------------------------------------- */
+    function initThreeBackground() {
+      const canvas = document.getElementById('bg-3d-canvas');
+      if (!canvas || typeof THREE === 'undefined') return;
+
+      const scene = new THREE.Scene();
+      scene.fog = new THREE.FogExp2(0x05070C, 0.042);
+
+      const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 100);
+      camera.position.set(0, 1.4, 9.5);
+
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+
+      // Lights
+      scene.add(new THREE.AmbientLight(0x94A3B8, 0.65));
+      const keyLight = new THREE.PointLight(0x22D3EE, 2.2, 40);
+      keyLight.position.set(6, 5, 6);
+      scene.add(keyLight);
+
+      const rimLight = new THREE.PointLight(0xF59E0B, 1.4, 35);
+      rimLight.position.set(-7, -2, 3);
+      scene.add(rimLight);
+
+      // Hardware Core Group (offset slightly right on desktop to frame hero text)
+      const coreGroup = new THREE.Group();
+      coreGroup.position.set(window.innerWidth >= 1024 ? 3.2 : 0, 1.2, 0);
+      scene.add(coreGroup);
+
+      // Metallic dark obsidian core
+      const coreGeo = new THREE.OctahedronGeometry(1.6, 0);
+      const coreMat = new THREE.MeshStandardMaterial({
+        color: 0x090C14,
+        metalness: 0.9,
+        roughness: 0.22,
+        flatShading: true
+      });
+      const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+      coreGroup.add(coreMesh);
+
+      // Chamfered wireframe cage
+      const cageGeo = new THREE.IcosahedronGeometry(2.35, 1);
+      const cageMat = new THREE.MeshBasicMaterial({
+        color: 0x22D3EE,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.22
+      });
+      const cageMesh = new THREE.Mesh(cageGeo, cageMat);
+      coreGroup.add(cageMesh);
+
+      // Orbiting plasma rings
+      const ringGeo1 = new THREE.TorusGeometry(3.1, 0.025, 12, 96);
+      const ringMat1 = new THREE.MeshBasicMaterial({ color: 0x22D3EE, transparent: true, opacity: 0.45 });
+      const ring1 = new THREE.Mesh(ringGeo1, ringMat1);
+      ring1.rotation.x = Math.PI * 0.42;
+      coreGroup.add(ring1);
+
+      const ringGeo2 = new THREE.TorusGeometry(3.75, 0.018, 12, 96);
+      const ringMat2 = new THREE.MeshBasicMaterial({ color: 0xF59E0B, transparent: true, opacity: 0.28 });
+      const ring2 = new THREE.Mesh(ringGeo2, ringMat2);
+      ring2.rotation.x = Math.PI * -0.35;
+      ring2.rotation.y = Math.PI * 0.2;
+      coreGroup.add(ring2);
+
+      // Receding Tron-style perspective grid floor
+      const grid = new THREE.GridHelper(60, 48, 0x22D3EE, 0x1E293B);
+      grid.position.y = -3.8;
+      grid.material.transparent = true;
+      grid.material.opacity = 0.24;
+      scene.add(grid);
+
+      // Subtle floating particle dust
+      const pCount = 180;
+      const pPos = new Float32Array(pCount * 3);
+      for (let i = 0; i < pCount; i++) {
+        pPos[i * 3] = (Math.random() - 0.5) * 34;
+        pPos[i * 3 + 1] = (Math.random() - 0.5) * 18;
+        pPos[i * 3 + 2] = (Math.random() - 0.5) * 24 - 4;
+      }
+      const pGeo = new THREE.BufferGeometry();
+      pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+      const pMat = new THREE.PointsMaterial({ color: 0x22D3EE, size: 0.06, transparent: true, opacity: 0.5 });
+      const particles = new THREE.Points(pGeo, pMat);
+      scene.add(particles);
+
+      // Smooth mouse & scroll parallax
+      let targetX = 0, targetY = 0;
+      let scrollRatio = 0;
+      window.addEventListener('mousemove', (e) => {
+        targetX = (e.clientX / window.innerWidth - 0.5) * 1.6;
+        targetY = (e.clientY / window.innerHeight - 0.5) * 1.1;
+      });
+      window.addEventListener('scroll', () => {
+        const maxScroll = Math.max(1, document.body.scrollHeight - window.innerHeight);
+        scrollRatio = window.scrollY / maxScroll;
+      }, { passive: true });
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        coreGroup.position.x = window.innerWidth >= 1024 ? 3.2 : 0;
+      });
+
+      const clock = new THREE.Clock();
+      function animate() {
+        requestAnimationFrame(animate);
+        const t = clock.getElapsedTime();
+
+        coreMesh.rotation.y = t * 0.28;
+        coreMesh.rotation.x = t * 0.14;
+        cageMesh.rotation.y = -t * 0.16;
+        cageMesh.rotation.z = t * 0.08;
+        ring1.rotation.z = t * 0.25;
+        ring2.rotation.z = -t * 0.18;
+
+        // Scroll drives subtle camera descent and forward grid feel
+        camera.position.x += (targetX - camera.position.x) * 0.04;
+        camera.position.y += ((1.4 - targetY * 0.8 - scrollRatio * 1.2) - camera.position.y) * 0.04;
+        camera.lookAt(0, 0.2 - scrollRatio * 0.8, 0);
+
+        grid.position.z = (t * 0.85) % 1.25;
+        particles.rotation.y = t * 0.02;
+
+        renderer.render(scene, camera);
+      }
+      animate();
+    }
+
+    /* -------------------------------------------------------------------
+       2. CSS 3D CARD TILT ON HOVER
+       ------------------------------------------------------------------- */
+    function init3DCardTilt() {
+      document.querySelectorAll('.card-3d').forEach((card) => {
+        card.addEventListener('mousemove', (e) => {
+          const rect = card.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const y = e.clientY - rect.top;
+          const px = x / rect.width;
+          const py = y / rect.height;
+          const rotY = (px - 0.5) * 11;
+          const rotX = (0.5 - py) * 9;
+          card.style.setProperty('--mx', `${px * 100}%`);
+          card.style.setProperty('--my', `${py * 100}%`);
+          card.style.transform = `rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) translateZ(8px)`;
+        });
+        card.addEventListener('mouseleave', () => {
+          card.style.transform = 'rotateX(0deg) rotateY(0deg) translateZ(0px)';
+        });
+      });
+    }
+
+    /* -------------------------------------------------------------------
+       3. FOUR LIVE 3D PERSPECTIVE HTML5 MINI-CANVASES
+       ------------------------------------------------------------------- */
+    function setupMiniCanvas(id) {
+      const c = document.getElementById(id);
+      if (!c) return null;
+      const ctx = c.getContext('2d');
+      const resize = () => {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = c.clientWidth || 480;
+        const h = c.clientHeight || 270;
+        c.width = w * dpr;
+        c.height = h * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      };
+      resize();
+      window.addEventListener('resize', resize);
+      return { c, ctx, getSize: () => ({ w: c.clientWidth || 480, h: c.clientHeight || 270 }) };
+    }
+
+    function proj3D(x, y, z, w, h, fov = 320, dist = 4.6) {
+      const s = fov / (dist + z);
+      return { x: w / 2 + x * s, y: h / 2 + y * s, s };
+    }
+
+    function initMini3DCanvases() {
+      const bk = setupMiniCanvas('canvas-bankrupt');
+      const sv = setupMiniCanvas('canvas-sever');
+      const dl = setupMiniCanvas('canvas-deadlock');
+      const nx = setupMiniCanvas('canvas-nexus');
+
+      function draw(timeMs) {
+        const t = timeMs * 0.001;
+
+        // 1. BANKRUPT // OVERCLOCK — Rotating 3D chip stack + 3x3 base grid
+        if (bk) {
+          const { ctx, getSize } = bk;
+          const { w, h } = getSize();
+          ctx.clearRect(0, 0, w, h);
+          ctx.fillStyle = '#05070C';
+          ctx.fillRect(0, 0, w, h);
+
+          // 3D base grid
+          ctx.strokeStyle = 'rgba(34, 211, 238, 0.22)';
+          ctx.lineWidth = 1;
+          for (let i = -1.5; i <= 1.5; i += 1) {
+            const p1 = proj3D(i, 1.0, -1.5, w, h);
+            const p2 = proj3D(i, 1.0, 1.5, w, h);
+            ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+            const q1 = proj3D(-1.5, 1.0, i, w, h);
+            const q2 = proj3D(1.5, 1.0, i, w, h);
+            ctx.beginPath(); ctx.moveTo(q1.x, q1.y); ctx.lineTo(q2.x, q2.y); ctx.stroke();
+          }
+
+          // Floating 3D chip stack
+          for (let layer = 0; layer < 5; layer++) {
+            const y = 0.55 - layer * 0.34 + Math.sin(t * 2 + layer * 0.4) * 0.05;
+            const rot = t * 0.9 + layer * 0.25;
+            const r = 0.72;
+            const pts = [];
+            for (let k = 0; k < 6; k++) {
+              const a = rot + (k * Math.PI) / 3;
+              pts.push(proj3D(Math.cos(a) * r, y, Math.sin(a) * r, w, h));
+            }
+            ctx.beginPath();
+            pts.forEach((p, idx) => idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+            ctx.closePath();
+            ctx.fillStyle = layer === 4 ? 'rgba(34, 211, 238, 0.22)' : 'rgba(13, 18, 29, 0.85)';
+            ctx.fill();
+            ctx.strokeStyle = layer === 4 ? '#22D3EE' : (layer === 2 ? '#F59E0B' : '#334155');
+            ctx.lineWidth = layer === 4 ? 2 : 1.2;
+            ctx.stroke();
+          }
+        }
+
+        // 2. SEVER // ARC — Pulsing 3D plasma arc ring
+        if (sv) {
+          const { ctx, getSize } = sv;
+          const { w, h } = getSize();
+          ctx.clearRect(0, 0, w, h);
+          ctx.fillStyle = '#060910';
+          ctx.fillRect(0, 0, w, h);
+
+          for (let rIdx = 0; rIdx < 3; rIdx++) {
+            const radius = 0.9 + rIdx * 0.35 + Math.sin(t * 3 + rIdx) * 0.08;
+            ctx.beginPath();
+            for (let s = 0; s <= 48; s++) {
+              const a = (s / 48) * Math.PI * 2;
+              const x = Math.cos(a) * radius;
+              const z = Math.sin(a) * radius;
+              const tilt = t * 0.7 + rIdx * 0.9;
+              const y = Math.sin(a + tilt) * 0.45;
+              const p = proj3D(x, y, z, w, h, 300, 4.2);
+              s === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y);
+            }
+            ctx.strokeStyle = rIdx === 0 ? '#22D3EE' : (rIdx === 1 ? 'rgba(245,158,11,0.75)' : 'rgba(16,185,129,0.5)');
+            ctx.lineWidth = rIdx === 0 ? 2.2 : 1.3;
+            ctx.stroke();
+          }
+
+          // Center sever crosshair
+          ctx.strokeStyle = 'rgba(248, 250, 252, 0.5)';
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(w / 2 - 20, h / 2); ctx.lineTo(w / 2 + 20, h / 2); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(w / 2, h / 2 - 20); ctx.lineTo(w / 2, h / 2 + 20); ctx.stroke();
+        }
+
+        // 3. DEADLOCK // BREACH — 3D wireframe security corridor
+        if (dl) {
+          const { ctx, getSize } = dl;
+          const { w, h } = getSize();
+          ctx.clearRect(0, 0, w, h);
+          ctx.fillStyle = '#060910';
+          ctx.fillRect(0, 0, w, h);
+
+          const speed = (t * 1.4) % 1;
+          for (let d = 0; d < 7; d++) {
+            const z = -1.2 + d * 0.95 - speed * 0.95;
+            if (z < -2.2) continue;
+            const c1 = proj3D(-1.8, -1.0, z, w, h, 280, 3.6);
+            const c2 = proj3D(1.8, -1.0, z, w, h, 280, 3.6);
+            const c3 = proj3D(1.8, 1.0, z, w, h, 280, 3.6);
+            const c4 = proj3D(-1.8, 1.0, z, w, h, 280, 3.6);
+            ctx.beginPath();
+            ctx.moveTo(c1.x, c1.y); ctx.lineTo(c2.x, c2.y); ctx.lineTo(c3.x, c3.y); ctx.lineTo(c4.x, c4.y);
+            ctx.closePath();
+            ctx.strokeStyle = d === 2 ? 'rgba(244, 63, 94, 0.7)' : 'rgba(245, 158, 11, 0.35)';
+            ctx.lineWidth = d === 2 ? 1.8 : 1;
+            ctx.stroke();
+          }
+          // Corridor perspective rails
+          const corners = [[-1.8, -1.0], [1.8, -1.0], [1.8, 1.0], [-1.8, 1.0]];
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.3)';
+          corners.forEach(([cx, cy]) => {
+            const near = proj3D(cx, cy, -1.6, w, h, 280, 3.6);
+            const far = proj3D(cx, cy, 5.5, w, h, 280, 3.6);
+            ctx.beginPath(); ctx.moveTo(near.x, near.y); ctx.lineTo(far.x, far.y); ctx.stroke();
+          });
+        }
+
+        // 4. NEXUS // RIFT — Rotating 3D elemental octahedron arena
+        if (nx) {
+          const { ctx, getSize } = nx;
+          const { w, h } = getSize();
+          ctx.clearRect(0, 0, w, h);
+          ctx.fillStyle = '#060910';
+          ctx.fillRect(0, 0, w, h);
+
+          const verts = [
+            [0, -1.25, 0], [1.15, 0, 0], [0, 0, 1.15],
+            [-1.15, 0, 0], [0, 0, -1.15], [0, 1.25, 0]
+          ];
+          const edges = [
+            [0,1],[0,2],[0,3],[0,4],
+            [5,1],[5,2],[5,3],[5,4],
+            [1,2],[2,3],[3,4],[4,1]
+          ];
+          const ry = t * 0.85;
+          const rx = 0.45 + Math.sin(t * 0.6) * 0.2;
+          const projVerts = verts.map(([vx, vy, vz]) => {
+            const x1 = vx * Math.cos(ry) - vz * Math.sin(ry);
+            const z1 = vx * Math.sin(ry) + vz * Math.cos(ry);
+            const y2 = vy * Math.cos(rx) - z1 * Math.sin(rx);
+            const z2 = vy * Math.sin(rx) + z1 * Math.cos(rx);
+            return proj3D(x1, y2, z2, w, h, 290, 4.4);
+          });
+
+          ctx.strokeStyle = '#22D3EE';
+          ctx.lineWidth = 1.6;
+          edges.forEach(([a, b]) => {
+            ctx.beginPath();
+            ctx.moveTo(projVerts[a].x, projVerts[a].y);
+            ctx.lineTo(projVerts[b].x, projVerts[b].y);
+            ctx.stroke();
+          });
+
+          const nodeColors = ['#22D3EE', '#F59E0B', '#F43F5E', '#10B981', '#22D3EE', '#F8FAFC'];
+          projVerts.forEach((p, idx) => {
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 4.2, 0, Math.PI * 2);
+            ctx.fillStyle = nodeColors[idx];
+            ctx.fill();
+          });
+        }
+
+        requestAnimationFrame(draw);
+      }
+      requestAnimationFrame(draw);
+    }
+
+    /* -------------------------------------------------------------------
+       4. UI DATA, MODALS, SUPPORT FORM & LEGAL DRAWER
+       ------------------------------------------------------------------- */
+    const GAME_DETAILS = {
+      bankrupt: {
+        title: 'BANKRUPT // OVERCLOCK',
+        tier: 'Free Tier / Demo Available & $4.99 One-Time Unlock',
+        summary: 'TRON: Legacy-inspired press-your-luck obsidian vault game. Slam 3D chips into a 3x3 Hardlight Rig while managing Heat, EV previews, and detonation lockouts.',
+        receives: [
+          'Free Demo: Standard vault rounds with zero account requirement.',
+          '$4.99 One-Time Unlock: Full Overclock mode, unlimited runs, and lifetime browser access.',
+          'Statement descriptor: STARK INDUSTRIES.'
+        ]
+      },
+      sever: {
+        title: 'SEVER // ARC',
+        tier: 'Free Tier / Demo Available & $4.99 One-Time Unlock',
+        summary: 'One-thumb precision reflex game. Sever incoming plasma arcs inside a dark obsidian particle accelerator using tap vs. hold-and-release timing and live millisecond latency bias tracking.',
+        receives: [
+          'Free Demo: Core ring-accelerator training sectors with live latency feedback.',
+          '$4.99 One-Time Unlock: All accelerator sectors, bias history, and zero-ad full edition.',
+          'Statement descriptor: STARK INDUSTRIES.'
+        ]
+      },
+      deadlock: {
+        title: 'DEADLOCK // BREACH',
+        tier: 'Waitlist / Early Access ($4.99 Planned One-Time Unlock)',
+        summary: 'Corridor twin-stick roguelike shooter. Fight through dark obsidian security hallways with 3-state destructible cover, active rail-vent reloads, and boss telegraphs.',
+        receives: [
+          'Currently in pre-release development. Zero payment collected today.',
+          'Planned launch price: $4.99 one-time digital unlock.',
+          'Waitlist members receive a release notification when the build goes live.'
+        ]
+      },
+      nexus: {
+        title: 'NEXUS // RIFT',
+        tier: 'Waitlist / Early Access ($4.99 Planned One-Time Unlock)',
+        summary: 'Tactical creature-squad arena battler. Draft, fuse, and counter elemental constructs in turn-accelerated obsidian arenas.',
+        receives: [
+          'Currently in pre-release development. Zero payment collected today.',
+          'Planned launch price: $4.99 one-time digital unlock.',
+          'Waitlist members receive a release notification when arena playtests open.'
+        ]
+      }
+    };
+
+    const LEGAL_CONTENT = {
+      terms: {
+        title: 'Terms of Service',
+        html: `
+          <p class="font-mono text-xs text-slate-400">Effective Date: January 1, 2026 &bull; Entity: Stark Industries</p>
+          <section class="space-y-2">
+            <h4 class="font-semibold text-white">1. Digital Products &amp; License</h4>
+            <p>Stark Industries provides browser-based video games ("Services"). When you purchase a one-time unlock ($4.99 USD unless stated otherwise), you receive a non-exclusive, personal license to access that digital edition in a supported web browser. Purchases are one-time unlocks—not recurring subscriptions.</p>
+          </section>
+          <section class="space-y-2">
+            <h4 class="font-semibold text-white">2. Billing &amp; Statement Descriptor</h4>
+            <p>Payments are processed securely via Stripe over HTTPS. Your statement will display <strong>STARK INDUSTRIES</strong>. Stripe emails a receipt containing your Checkout Session ID (<code>cs_...</code>) for verification and restoration.</p>
+          </section>
+          <section class="space-y-2">
+            <h4 class="font-semibold text-white">3. Free Demos &amp; Waitlist</h4>
+            <p>Playable titles offer free demo modes before purchase. Waitlist entries carry zero financial obligation.</p>
+          </section>
+        `
+      },
+      privacy: {
+        title: 'Privacy Policy',
+        html: `
+          <p class="font-mono text-xs text-slate-400">Effective Date: January 1, 2026 &bull; Entity: Stark Industries</p>
+          <section class="space-y-2">
+            <h4 class="font-semibold text-white">1. Minimal Data Collection</h4>
+            <p>We collect only the information needed to deliver games and respond to support requests: your email address (when you submit a support inquiry, join a waitlist, or complete Stripe Checkout) and local browser gameplay preferences.</p>
+          </section>
+          <section class="space-y-2">
+            <h4 class="font-semibold text-white">2. Payment Processing</h4>
+            <p>Stark Industries does not store full credit card numbers. All payments are handled directly by Stripe over encrypted HTTPS connections.</p>
+          </section>
+          <section class="space-y-2">
+            <h4 class="font-semibold text-white">3. Zero Ad Tracking</h4>
+            <p>We do not sell or share personal information with third-party data brokers or ad networks. Request deletion anytime at <a href="mailto:support@starkindustries.games" class="text-cyan-400 hover:underline">support@starkindustries.games</a>.</p>
+          </section>
+        `
+      },
+      refunds: {
+        title: 'Refund & Dispute Policy',
+        html: `
+          <p class="font-mono text-xs text-slate-400">Plain-Language Transparency &bull; Last Updated: January 1, 2026</p>
+          <section class="space-y-2">
+            <h4 class="font-semibold text-white">1. One-Time Digital Unlocks</h4>
+            <p>Playable titles include a free demo so you can verify browser performance before buying. Full editions are optional one-time unlocks ($4.99 USD).</p>
+          </section>
+          <section class="space-y-2">
+            <h4 class="font-semibold text-white">2. Eligible Refund Reasons</h4>
+            <ul class="list-disc pl-5 space-y-1">
+              <li><strong>Duplicate charges:</strong> Billed more than once for the same unlock.</li>
+              <li><strong>Technical non-delivery:</strong> Completed payment with a Stripe Session ID (<code>cs_...</code>) but unable to access the unlocked game.</li>
+              <li><strong>Accidental purchase:</strong> Contact us within 14 days with your receipt email.</li>
+            </ul>
+          </section>
+          <section class="space-y-2">
+            <h4 class="font-semibold text-white">3. Contact Support Before Filing a Card Dispute</h4>
+            <p>Email <a href="mailto:support@starkindustries.games" class="text-cyan-400 hover:underline">support@starkindustries.games</a> with subject <em>"Refund Request"</em> and your Stripe Session ID (<code>cs_...</code>). We reply within <strong>&lt; 24 business hours</strong> and resolve billing issues faster than bank chargebacks.</p>
+          </section>
+        `
+      }
+    };
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
+    }
+
+    function copySupportEmail() {
+      const email = 'support@starkindustries.games';
+      const ta = document.createElement('textarea');
+      ta.value = email;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('COPIED: ' + email);
+      } catch (e) {
+        showToast('COPY FAILED — PLEASE COPY MANUALLY');
+      }
+      document.body.removeChild(ta);
+    }
+
+    function verifySessionId() {
+      const input = document.getElementById('session-id-input').value.trim();
+      const feedback = document.getElementById('session-id-feedback');
+      if (!input) {
+        feedback.className = 'mt-2.5 font-mono text-[11px] text-amber-400';
+        feedback.textContent = 'Enter a Session ID starting with cs_live_ or cs_test_.';
+        return;
+      }
+      if (/^cs_(live|test)_[A-Za-z0-9_]{12,}$/.test(input)) {
+        const env = input.startsWith('cs_live_') ? 'LIVE' : 'TEST';
+        feedback.className = 'mt-2.5 font-mono text-[11px] text-emerald-400';
+        feedback.textContent = `VALID FORMAT (${env} SESSION). Include this ID in your support email.`;
+      } else {
+        feedback.className = 'mt-2.5 font-mono text-[11px] text-rose-400';
+        feedback.textContent = 'INVALID FORMAT. Expected cs_live_... or cs_test_... (12+ chars).';
+      }
+    }
+
+    document.getElementById('support-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      const game = document.getElementById('contact-game').value;
+      const email = document.getElementById('contact-email').value.trim();
+      const subject = document.getElementById('contact-subject').value.trim();
+      const message = document.getElementById('contact-message').value.trim();
+      const errEl = document.getElementById('contact-error');
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        errEl.textContent = 'Please enter a valid email address.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      if (!subject || !message) {
+        errEl.textContent = 'Please provide both a subject and a message.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      errEl.classList.add('hidden');
+      const ticketId = 'SI-' + Math.random().toString(36).substring(2, 8).toUpperCase();
+      document.getElementById('ticket-id-display').textContent = ticketId;
+      document.getElementById('mailto-fallback-link').href =
+        `mailto:support@starkindustries.games?subject=${encodeURIComponent(`[${ticketId}] [${game}] ${subject}`)}&body=${encodeURIComponent(`From: ${email}\nGame: ${game}\nTicket: ${ticketId}\n\n${message}`)}`;
+      document.getElementById('support-form').classList.add('hidden');
+      document.getElementById('contact-confirmation').classList.remove('hidden');
+      showToast(`TICKET ${ticketId} CREATED`);
+    });
+
+    function resetContactForm() {
+      document.getElementById('support-form').reset();
+      document.getElementById('support-form').classList.remove('hidden');
+      document.getElementById('contact-confirmation').classList.add('hidden');
+    }
+
+    let demoHeat = 0, demoMult = 1.0, demoLocked = false;
+    function openDemoModal(gameId) {
+      const titleEl = document.getElementById('demo-modal-title');
+      const bodyEl = document.getElementById('demo-modal-body');
+      if (gameId === 'bankrupt') {
+        demoHeat = 0; demoMult = 1.0; demoLocked = false;
+        titleEl.textContent = 'BANKRUPT // OVERCLOCK — 3D Rig Demo';
+        bodyEl.innerHTML = `
+          <div class="space-y-4">
+            <div class="flex items-center justify-between font-mono text-xs bg-[#05070C] border border-white/10 rounded p-3">
+              <span>MULT: <strong id="bk-mult" class="text-cyan-400">1.00x</strong></span>
+              <span>HEAT: <strong id="bk-heat" class="text-amber-400">0%</strong></span>
+              <span id="bk-status" class="text-emerald-400">READY</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2.5">
+              ${Array.from({ length: 9 }).map((_, i) => `
+                <button type="button" onclick="slamChip(this)" class="h-16 rounded border border-slate-700 bg-[#0D121D] hover:border-cyan-400 font-mono text-xs text-slate-300 transition-colors">SLOT 0${i + 1}</button>
+              `).join('')}
+            </div>
+            <div class="flex items-center justify-between gap-3 pt-2">
+              <button type="button" onclick="openDemoModal('bankrupt')" class="px-4 py-2 rounded font-mono text-xs uppercase border border-slate-600 text-slate-200 hover:bg-white/5">Reset Rig</button>
+              <span class="font-mono text-[10px] text-slate-400">Full edition unlock: $4.99 one-time</span>
+            </div>
+          </div>`;
+      } else {
+        titleEl.textContent = 'SEVER // ARC — Timing Calibration';
+        bodyEl.innerHTML = `
+          <div class="space-y-4 text-center">
+            <p class="text-xs font-mono text-slate-400">Tap the plasma ring on a steady 1000ms cadence to measure live millisecond bias.</p>
+            <div class="py-8 bg-[#05070C] border border-white/10 rounded flex flex-col items-center justify-center gap-4">
+              <button type="button" onclick="triggerSeverTap()" class="w-32 h-32 rounded-full border-2 border-cyan-400 bg-cyan-500/10 hover:bg-cyan-500/20 font-mono text-xs uppercase tracking-wider text-cyan-300 transition-transform active:scale-95">TAP TO SEVER</button>
+              <div id="sever-readout" class="font-mono text-sm text-white">DELTA: -- ms</div>
+            </div>
+          </div>`;
+      }
+      document.getElementById('demo-modal').classList.remove('hidden');
+    }
+
+    function slamChip(btn) {
+      if (demoLocked || btn.disabled) return;
+      btn.disabled = true;
+      demoHeat = Math.min(100, demoHeat + Math.floor(Math.random() * 24) + 12);
+      if (demoHeat >= 100) {
+        demoLocked = true;
+        btn.className = 'h-16 rounded border border-rose-500 bg-rose-500/20 font-mono text-xs text-rose-300';
+        btn.textContent = 'LOCKOUT';
+        document.getElementById('bk-status').textContent = 'DETONATED';
+        document.getElementById('bk-status').className = 'text-rose-400';
+      } else {
+        demoMult = +(demoMult + 0.35).toFixed(2);
+        btn.className = 'h-16 rounded border border-cyan-400 bg-cyan-500/15 font-mono text-xs text-cyan-300';
+        btn.textContent = '+0.35x';
+      }
+      document.getElementById('bk-heat').textContent = demoHeat + '%';
+      document.getElementById('bk-mult').textContent = demoMult.toFixed(2) + 'x';
+    }
+
+    let lastSeverTime = 0;
+    function triggerSeverTap() {
+      const now = performance.now();
+      const readout = document.getElementById('sever-readout');
+      if (lastSeverTime === 0) {
+        lastSeverTime = now;
+        readout.textContent = 'CALIBRATING... TAP AGAIN';
+        return;
+      }
+      const delta = Math.round((now - lastSeverTime) - 1000);
+      lastSeverTime = now;
+      readout.textContent = `DELTA: ${delta >= 0 ? '+' : ''}${delta} ms (TARGET 1000ms)`;
+      readout.className = Math.abs(delta) < 120 ? 'font-mono text-sm text-emerald-400' : 'font-mono text-sm text-amber-400';
+    }
+
+    function openDetailsModal(gameId) {
+      const info = GAME_DETAILS[gameId];
+      if (!info) return;
+      document.getElementById('details-modal-title').textContent = info.title;
+      document.getElementById('details-modal-body').innerHTML = `
+        <div class="font-mono text-xs text-cyan-400 uppercase tracking-wider">${info.tier}</div>
+        <p>${info.summary}</p>
+        <div class="border-t border-white/[0.08] pt-3">
+          <div class="font-mono text-[10px] uppercase tracking-wider text-slate-400 mb-2">What You Receive</div>
+          <ul class="space-y-1.5 list-disc pl-5 text-slate-300 text-xs sm:text-sm">${info.receives.map(i => `<li>${i}</li>`).join('')}</ul>
+        </div>`;
+      document.getElementById('details-modal').classList.remove('hidden');
+    }
+
+    function openWaitlistModal(gameName) {
+      document.getElementById('waitlist-game-name').textContent = gameName;
+      document.getElementById('waitlist-form').reset();
+      document.getElementById('waitlist-form').classList.remove('hidden');
+      document.getElementById('waitlist-error').classList.add('hidden');
+      document.getElementById('waitlist-success').classList.add('hidden');
+      document.getElementById('waitlist-modal').classList.remove('hidden');
+    }
+
+    document.getElementById('waitlist-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      const email = document.getElementById('waitlist-email').value.trim();
+      const err = document.getElementById('waitlist-error');
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        err.textContent = 'Enter a valid email address.';
+        err.classList.remove('hidden');
+        return;
+      }
+      err.classList.add('hidden');
+      document.getElementById('waitlist-form').classList.add('hidden');
+      document.getElementById('waitlist-success').classList.remove('hidden');
+      showToast('WAITLIST ENTRY CONFIRMED');
+    });
+
+    function openLegalDrawer(key) {
+      const content = LEGAL_CONTENT[key];
+      if (!content) return;
+      document.getElementById('legal-drawer-title').textContent = content.title;
+      document.getElementById('legal-drawer-content').innerHTML = content.html;
+      document.querySelectorAll('[data-legal-tab]').forEach(btn => {
+        btn.className = btn.getAttribute('data-legal-tab') === key
+          ? 'flex-1 py-2.5 px-2 text-center border-b-2 border-cyan-400 text-cyan-300 bg-white/[0.03]'
+          : 'flex-1 py-2.5 px-2 text-center border-b-2 border-transparent text-slate-400 hover:text-slate-200';
+      });
+      document.getElementById('legal-drawer').classList.remove('hidden');
+      if (window.location.hash !== '#' + key) history.replaceState(null, '', '#' + key);
+    }
+
+    function closeLegalDrawer() {
+      document.getElementById('legal-drawer').classList.add('hidden');
+      if (['#terms', '#privacy', '#refunds'].includes(window.location.hash)) history.replaceState(null, '', '#legal');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.add('hidden');
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeModal('demo-modal');
+        closeModal('details-modal');
+        closeModal('waitlist-modal');
+        closeLegalDrawer();
+      }
+    });
+
+    window.addEventListener('load', () => {
+      document.getElementById('current-year').textContent = new Date().getFullYear();
+      initThreeBackground();
+      init3DCardTilt();
+      initMini3DCanvases();
+      const hash = window.location.hash.replace('#', '');
+      if (['terms', 'privacy', 'refunds'].includes(hash)) openLegalDrawer(hash);
+    });
+  </script>
+</body>
+</html>
